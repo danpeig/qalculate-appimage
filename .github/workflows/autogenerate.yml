@@ -148,6 +148,16 @@ jobs:
           make -j"$(nproc)"
           make install INSTALL_ROOT="$GITHUB_WORKSPACE/AppDir"
 
+          # With COMPILE_RESOURCES=yes the .pro file only installs a 64x64 icon,
+          # so install the full icon set and the metainfo ourselves.
+          ICONDIR="$GITHUB_WORKSPACE/AppDir/usr/share/icons/hicolor"
+          for s in 16 22 32 64 128; do
+            install -Dm644 "data/$s/qalculate-qt.png" "$ICONDIR/${s}x${s}/apps/qalculate-qt.png"
+          done
+          install -Dm644 data/scalable/qalculate-qt.svg "$ICONDIR/scalable/apps/qalculate-qt.svg"
+          install -Dm644 data/io.github.Qalculate.qalculate-qt.metainfo.xml \
+            "$GITHUB_WORKSPACE/AppDir/usr/share/metainfo/io.github.Qalculate.qalculate-qt.metainfo.xml"
+
       - name: Download AppImage tooling
         run: |
           set -euo pipefail
