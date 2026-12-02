@@ -323,8 +323,12 @@ jobs:
             exit 1
           fi
           echo "Using icon: $SRC"
-          cp -f "$SRC" "AppDir/$ICONNAME.png"
-          cp -f "$SRC" AppDir/.DirIcon
+          # Remove anything already there first (e.g. a dangling .DirIcon symlink
+          # left by linuxdeploy), so cp creates real files.
+          rm -f "AppDir/$ICONNAME.png" AppDir/.DirIcon
+          cp "$SRC" "AppDir/$ICONNAME.png"
+          cp "$SRC" AppDir/.DirIcon
+          file AppDir/.DirIcon "AppDir/$ICONNAME.png"
 
       - name: Create AppImage
         run: |
@@ -355,7 +359,7 @@ jobs:
             test -d usr/share/locale
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: appimage-${{ matrix.ui }}-${{ matrix.arch }}
           path: ${{ matrix.name }}-*.AppImage*
@@ -372,7 +376,7 @@ jobs:
       LIBQ_TAG: ${{ needs.check.outputs.libq_tag }}
       RELEASE_EXISTS: ${{ needs.check.outputs.release_exists }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: appimage-*
           path: dist
