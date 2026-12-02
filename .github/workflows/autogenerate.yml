@@ -299,6 +299,33 @@ jobs:
             --custom-apprun AppRun.sh \
             --plugin gtk
 
+      - name: Ensure top-level icon (.DirIcon)
+        run: |
+          set -euo pipefail
+          # appimagetool wants <Icon name>.png and .DirIcon at the top of the
+          # AppDir, named after the Icon= entry of the .desktop file.
+          DESKTOP=$(find AppDir -maxdepth 1 -name '*.desktop' -print -quit)
+          [ -n "$DESKTOP" ] || DESKTOP=$(find AppDir/usr/share/applications -name '*.desktop' -print -quit)
+          ICONNAME=$(grep -m1 '^Icon=' "$DESKTOP" | cut -d= -f2-)
+          echo "Desktop file: $DESKTOP  (Icon=$ICONNAME)"
+
+          SRC=""
+          for size in 256x256 512x512 128x128 64x64 48x48 32x32; do
+            c="AppDir/usr/share/icons/hicolor/$size/apps/$ICONNAME.png"
+            if [ -f "$c" ]; then SRC="$c"; break; fi
+          done
+          # Fallback: any PNG with a matching or similar name
+          [ -n "$SRC" ] || SRC=$(find AppDir/usr/share/icons -name "$ICONNAME.png" -print -quit)
+          [ -n "$SRC" ] || SRC=$(find AppDir/usr/share/icons -name 'qalculate*.png' -print -quit)
+          if [ -z "$SRC" ]; then
+            echo "::error::no PNG icon found for Icon=$ICONNAME"
+            find AppDir -iname '*qalculate*' \( -name '*.png' -o -name '*.svg' \) || true
+            exit 1
+          fi
+          echo "Using icon: $SRC"
+          cp -f "$SRC" "AppDir/$ICONNAME.png"
+          cp -f "$SRC" AppDir/.DirIcon
+
       - name: Create AppImage
         run: |
           set -euo pipefail
