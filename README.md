@@ -1,6 +1,6 @@
-# Qalculate! Qt – unofficial AppImage builds
+# Qalculate! – unofficial AppImage builds
 
-Automatically generated [AppImage](https://appimage.org/) builds of **[Qalculate!](https://qalculate.github.io/)** (Qt interface) for Linux, for both **x86_64 (AMD64)** and **aarch64 (ARM64)**.
+Automatically generated [AppImage](https://appimage.org/) builds of **[Qalculate!](https://qalculate.github.io/)** for Linux, for both **x86_64 (AMD64)** and **aarch64 (ARM64)**.
 
 An AppImage is a single file that runs on most Linux distributions without installation: download it, make it executable, run it.
 
