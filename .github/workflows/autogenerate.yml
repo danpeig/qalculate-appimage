@@ -1,0 +1,270 @@
+name: Build Qalculate! Qt AppImage
+
+# Watches Qalculate/qalculate-qt for a new version tag. When one appears (and we
+# have not released it yet), builds libqalculate + qalculate-qt from source and
+# publishes x86_64 and aarch64 AppImages as a GitHub release.
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # every day at 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the latest upstream version and overwrite its release files (untick to only build if a new version exists)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write # needed to create releases
+
+concurrency:
+  group: build-appimage
+  cancel-in-progress: false
+
+env:
+  QT_REPO: https://github.com/Qalculate/qalculate-qt.git
+  LIBQ_REPO: https://github.com/Qalculate/libqalculate.git
+
+jobs:
+  check:
+    name: Check for new upstream version
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.detect.outputs.build }}
+      tag: ${{ steps.detect.outputs.tag }}
+      version: ${{ steps.detect.outputs.version }}
+      libq_tag: ${{ steps.detect.outputs.libq_tag }}
+      release_exists: ${{ steps.detect.outputs.release_exists }}
+    steps:
+      - name: Detect latest upstream tag
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          latest_tag() {
+            git ls-remote --tags --refs --sort=-v:refname "$1" 'v[0-9]*' \
+              | head -n1 | sed 's|.*refs/tags/||'
+          }
+
+          TAG=$(latest_tag "$QT_REPO")
+          [ -n "$TAG" ] || { echo "::error::No version tag found in $QT_REPO"; exit 1; }
+          VERSION=${TAG#v}
+          echo "Latest qalculate-qt tag: $TAG"
+
+          # libqalculate sometimes gets patch releases (e.g. 5.13.2) that the UIs
+          # do not, so always take its newest tag.
+          LIBQ_TAG=$(latest_tag "$LIBQ_REPO")
+
+          RELEASE_EXISTS=false
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            RELEASE_EXISTS=true
+          fi
+
+          if [ "$RELEASE_EXISTS" = true ] && [ "$FORCE" != "true" ]; then
+            echo "Release $TAG already exists - nothing to do."
+            BUILD=false
+          else
+            BUILD=true
+          fi
+
+          {
+            echo "build=$BUILD"
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "libq_tag=$LIBQ_TAG"
+            echo "release_exists=$RELEASE_EXISTS"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: AppImage (${{ matrix.arch }})
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm # free for public repositories
+    env:
+      ARCH: ${{ matrix.arch }}
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+      LIBQ_TAG: ${{ needs.check.outputs.libq_tag }}
+      APPIMAGE_EXTRACT_AND_RUN: "1" # runners have no FUSE
+      NO_STRIP: "1"
+    steps:
+      # Ubuntu 22.04 (glibc 2.35) is used on purpose: an AppImage runs on
+      # anything with an equal or newer glibc, so older base = wider compatibility.
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential autoconf automake libtool gettext autopoint \
+            pkg-config git curl ca-certificates file patchelf desktop-file-utils \
+            libglib2.0-dev libglib2.0-dev-bin \
+            libxml2-dev libmpfr-dev libgmp-dev libicu-dev libcurl4-openssl-dev \
+            libreadline-dev zsync \
+            qtbase5-dev qtbase5-dev-tools qttools5-dev-tools libqt5svg5-dev \
+            qtwayland5 libqt5svg5
+
+      - name: Build and install libqalculate
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$LIBQ_TAG" "$LIBQ_REPO" libqalculate
+          cd libqalculate
+
+          # Make libqalculate's gettext catalog path relocatable (an AppImage
+          # mounts at a random path). The definitions folder is found through
+          # QALCULATE_DEFINITIONS_DIR, which the AppRun hook sets.
+          sed -i 's|return PACKAGE_LOCALE_DIR;|{ const char *appdir = getenv("APPDIR"); if(appdir) return string(appdir) + "/usr/share/locale"; return PACKAGE_LOCALE_DIR; }|' libqalculate/util.cc
+          grep -q 'getenv("APPDIR")' libqalculate/util.cc \
+            || { echo "::error::libqalculate locale patch did not apply (upstream code changed)"; exit 1; }
+
+          NOCONFIGURE=1 ./autogen.sh
+          ./configure --prefix=/usr
+          make -j"$(nproc)"
+          sudo make install                       # for building qalculate-qt against it
+          sudo ldconfig
+          make install DESTDIR="$GITHUB_WORKSPACE/AppDir"  # definitions, locale, library
+
+      - name: Build and install qalculate-qt
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$TAG" "$QT_REPO" qalculate-qt
+          cd qalculate-qt
+          # COMPILE_RESOURCES=yes embeds the translations in the binary, so no
+          # hard-coded translation path is needed.
+          qmake PREFIX=/usr COMPILE_RESOURCES=yes qalculate-qt.pro
+          make -j"$(nproc)"
+          make install INSTALL_ROOT="$GITHUB_WORKSPACE/AppDir"
+
+      - name: Download AppImage tooling
+        run: |
+          set -euo pipefail
+          mkdir -p tools
+          cd tools
+          curl -fsSL -o "linuxdeploy-$ARCH.AppImage" \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
+          curl -fsSL -o "linuxdeploy-plugin-qt-$ARCH.AppImage" \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-$ARCH.AppImage"
+          curl -fsSL -o "appimagetool-$ARCH.AppImage" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$ARCH.AppImage"
+          chmod +x ./*
+
+      - name: Bundle dependencies into AppDir
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/tools:$PATH"
+          export QMAKE="$(command -v qmake)"
+          export EXTRA_QT_PLUGINS="svg;wayland-shell-integration;wayland-graphics-integration-client"
+
+          # Custom AppRun: source every hook, then start the app.
+          cat > AppRun.sh <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export APPDIR="${APPDIR:-$HERE}"
+          for hook in "$APPDIR"/apprun-hooks/*.sh; do
+            [ -f "$hook" ] && . "$hook"
+          done
+          exec "$APPDIR/usr/bin/qalculate-qt" "$@"
+          EOF
+          chmod +x AppRun.sh
+
+          mkdir -p AppDir/apprun-hooks
+          cat > AppDir/apprun-hooks/qalculate-env.sh <<'EOF'
+          export QALCULATE_DEFINITIONS_DIR="$APPDIR/usr/share/qalculate"
+          EOF
+
+          ICON=$(find AppDir/usr/share/icons/hicolor/128x128 -name 'qalculate-qt.png' | head -n1)
+          DESKTOP=$(find AppDir/usr/share/applications -name '*qalculate-qt.desktop' | head -n1)
+          [ -n "$ICON" ] && [ -n "$DESKTOP" ] || { echo "::error::icon or desktop file missing"; exit 1; }
+
+          ./tools/linuxdeploy-$ARCH.AppImage \
+            --appdir AppDir \
+            --executable AppDir/usr/bin/qalculate-qt \
+            --desktop-file "$DESKTOP" \
+            --icon-file "$ICON" \
+            --custom-apprun AppRun.sh \
+            --plugin qt
+
+      - name: Create AppImage
+        run: |
+          set -euo pipefail
+          OUT="Qalculate-Qt-${VERSION}-${ARCH}.AppImage"
+          # Embed update information (AppImageUpdate / zsync). appimagetool also
+          # writes "$OUT.zsync" next to the AppImage when zsyncmake is installed.
+          ./tools/appimagetool-$ARCH.AppImage --no-appstream \
+            -u "gh-releases-zsync|danpeig|qalculate-appimage|latest|Qalculate-Qt-*-${ARCH}.AppImage.zsync" \
+            AppDir "$OUT"
+          test -f "$OUT.zsync" || { echo "::error::zsync file was not generated"; exit 1; }
+          sha256sum "$OUT" > "$OUT.sha256"
+          ls -lh "$OUT" "$OUT.zsync"
+
+      - name: Sanity check (no unresolved libraries, data bundled)
+        run: |
+          set -euo pipefail
+          OUT="Qalculate-Qt-${VERSION}-${ARCH}.AppImage"
+          ./"$OUT" --appimage-extract >/dev/null
+          cd squashfs-root
+          if LD_LIBRARY_PATH="$PWD/usr/lib" ldd usr/bin/qalculate-qt | grep "not found"; then
+            echo "::error::unresolved shared libraries"; exit 1
+          fi
+          test -f usr/share/qalculate/functions.xml
+          test -d usr/plugins/platforms
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-${{ matrix.arch }}
+          path: |
+            Qalculate-Qt-*.AppImage
+            Qalculate-Qt-*.AppImage.sha256
+            Qalculate-Qt-*.AppImage.zsync
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+      LIBQ_TAG: ${{ needs.check.outputs.libq_tag }}
+      RELEASE_EXISTS: ${{ needs.check.outputs.release_exists }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: appimage-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update release
+        run: |
+          set -euo pipefail
+          ls -l dist
+          if [ "$RELEASE_EXISTS" = "true" ]; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Qalculate! Qt $VERSION" \
+              --notes "Unofficial AppImage builds of [Qalculate! Qt](https://github.com/Qalculate/qalculate-qt/releases/tag/$TAG) $VERSION (libqalculate $LIBQ_TAG) for Linux **x86_64** (AMD64) and **aarch64** (ARM64).
+
+          Download the file matching your CPU, then:
+
+          \`\`\`
+          chmod +x Qalculate-Qt-$VERSION-<arch>.AppImage
+          ./Qalculate-Qt-$VERSION-<arch>.AppImage
+          \`\`\`
+
+          The AppImages carry update information: use [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (or a manager such as Gear Lever / appimaged) to update in place. SHA-256 checksums are attached as \`.sha256\` files. Built automatically by GitHub Actions."
+          fi
