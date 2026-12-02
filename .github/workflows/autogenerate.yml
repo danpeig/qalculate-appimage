@@ -405,5 +405,5 @@ jobs:
           ./Qalculate-<Qt|GTK>-$VERSION-<arch>.AppImage
           \`\`\`
 
-          The AppImages carry update information: use [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate) (or a manager such as Gear Lever / appimaged) to update in place. SHA-256 checksums are attached as \`.sha256\` files. Built automatically by GitHub Actions."
+          Built automatically by GitHub Actions."
           fi
