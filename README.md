@@ -54,7 +54,7 @@ The only source changes applied during the build are small patches that make lib
 
 The complete build is defined in a single workflow file:
 
-**[`.github/workflows/build-appimage.yml`](.github/workflows/build-appimage.yml)**
+**[`.github/workflows/autogenerate.yml`](https://github.com/danpeig/qalculate-appimage/blob/main/.github/workflows/autogenerate.yml)**
 
 You are welcome to read it, copy it, or adapt it for your own purposes, for example to package a different version, a different Qalculate! interface or another Qt/GTK application. If you reuse it, a link back to this repository is appreciated but not required.
 
