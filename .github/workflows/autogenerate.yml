@@ -45,8 +45,10 @@ jobs:
           set -euo pipefail
 
           latest_tag() {
+            # sed (not head) so the pipe is fully read; head would cause SIGPIPE
+            # (exit 141) under pipefail.
             git ls-remote --tags --refs --sort=-v:refname "$1" 'v[0-9]*' \
-              | head -n1 | sed 's|.*refs/tags/||'
+              | sed -n '1s|.*refs/tags/||p'
           }
 
           TAG=$(latest_tag "$QT_REPO")
@@ -183,8 +185,8 @@ jobs:
           export QALCULATE_DEFINITIONS_DIR="$APPDIR/usr/share/qalculate"
           EOF
 
-          ICON=$(find AppDir/usr/share/icons/hicolor/128x128 -name 'qalculate-qt.png' | head -n1)
-          DESKTOP=$(find AppDir/usr/share/applications -name '*qalculate-qt.desktop' | head -n1)
+          ICON=$(find AppDir/usr/share/icons/hicolor/128x128 -name 'qalculate-qt.png' -print -quit)
+          DESKTOP=$(find AppDir/usr/share/applications -name '*qalculate-qt.desktop' -print -quit)
           [ -n "$ICON" ] && [ -n "$DESKTOP" ] || { echo "::error::icon or desktop file missing"; exit 1; }
 
           ./tools/linuxdeploy-$ARCH.AppImage \
