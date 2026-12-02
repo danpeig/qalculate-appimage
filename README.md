@@ -67,11 +67,7 @@ You are welcome to read it, copy it, or adapt it for your own purposes, for exam
 
 ## Credits
 
-All credit for Qalculate! belongs to its authors:
-
-- **Hanna Knutsson**: author and maintainer of libqalculate, Qalculate! GTK and Qalculate! Qt (see the `AUTHORS` files in the [upstream repositories](https://github.com/Qalculate)).
-- **Niklas Knutsson**: original author of Qalculate!, which dates back to 2003.
-- Everyone else who has contributed code, translations, definitions and bug reports to the project.
+All credit for Qalculate! belongs to its authors.
 
 Official links:
 
@@ -88,8 +84,4 @@ Thanks also to the [AppImage](https://appimage.org/) project and the [linuxdeplo
 
 **Please do not donate to this repository.** I do not accept donations for these builds; all the credit and the work behind them belong to the author of Qalculate!.
 
-If you find Qalculate! useful, please support its author, **Hanna Knutsson**, who develops and maintains it, using the donation link on the official website:
-
-**[paypal.me/HannaKnutsson](https://www.paypal.me/HannaKnutsson)**
-
-(Donation details are listed on the official site, <https://qalculate.github.io/>, which is the place to check for any changes.)
+If you find Qalculate! useful, please support its author, **Hanna Knutsson**, who develops and maintains it, using the donation link on the official website.
